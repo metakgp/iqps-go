@@ -268,8 +268,13 @@ impl Database {
         semester: Option<&String>,
         exam: Option<&String>,
     ) -> Result<Vec<AdminDashboardQP>, sqlx::Error> {
-        let query_sql =
-            queries::get_similar_papers_query(year.is_some(), semester.is_some(), exam.is_some());
+        let query_sql = queries::get_similar_papers_query(
+            queries::ADMIN_DASHBOARD_QP_FIELDS,
+            false,
+            year.is_some(),
+            semester.is_some(),
+            exam.is_some(),
+        );
         let query = sqlx::query_as(&query_sql).bind(course_code);
 
         let query = query.bind(year);
@@ -277,6 +282,34 @@ impl Database {
         let query = query.bind(exam);
 
         let papers: Vec<qp::AdminDashboardQP> = query.fetch_all(&self.connection).await?;
+
+        Ok(papers)
+    }
+
+    /// Returns all **approved** papers that match one or more of the specified properties exactly, with only the public (search) fields. `course_code` is required, other properties are optional.
+    ///
+    /// Used by the public upload page to warn about possible duplicates.
+    pub async fn get_similar_approved_papers(
+        &self,
+        course_code: &str,
+        year: Option<i32>,
+        semester: Option<&String>,
+        exam: Option<&String>,
+    ) -> Result<Vec<qp::BaseQP>, sqlx::Error> {
+        let query_sql = queries::get_similar_papers_query(
+            queries::SEARCH_QP_FIELDS,
+            true,
+            year.is_some(),
+            semester.is_some(),
+            exam.is_some(),
+        );
+        let query = sqlx::query_as(&query_sql).bind(course_code);
+
+        let query = query.bind(year);
+        let query = query.bind(semester);
+        let query = query.bind(exam);
+
+        let papers: Vec<qp::BaseQP> = query.fetch_all(&self.connection).await?;
 
         Ok(papers)
     }

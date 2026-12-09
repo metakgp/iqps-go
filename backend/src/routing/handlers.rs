@@ -588,6 +588,45 @@ pub async fn similar(
     ))
 }
 
+/// Fetches all **approved** question papers that match the given details, for the public upload page to warn about possible duplicates. Unlike [`similar`], this needs no authentication, never returns unapproved papers and only returns the public (search) fields.
+///
+/// # Request Query Parameters
+/// * `course_code`: The course code of the question paper. (required)
+/// * `year` (optional): The year of the question paper.
+/// * `semester` (optional): The semester (autumn/spring)
+/// * `exam` (optional): The exam field (midsem/endsem/ct)
+pub async fn similar_public(
+    State(state): HandlerState,
+    Query(body): Query<HashMap<String, String>>,
+) -> HandlerReturn<Vec<qp::BaseQP>> {
+    let Some(course_code) = body.get("course_code") else {
+        return Ok(BackendResponse::error(
+            "Error: `course_code` is required.".into(),
+            StatusCode::BAD_REQUEST,
+        ));
+    };
+
+    let Ok(year) = body.get("year").map(|year| year.parse::<i32>()).transpose() else {
+        return Ok(BackendResponse::error(
+            "Error: `year` must be a number.".into(),
+            StatusCode::BAD_REQUEST,
+        ));
+    };
+
+    let papers = state
+        .db
+        .get_similar_approved_papers(course_code, year, body.get("semester"), body.get("exam"))
+        .await?
+        .into_iter()
+        .map(|paper| paper.with_url(&state.env_vars))
+        .collect::<Result<Vec<qp::BaseQP>>>()?;
+
+    Ok(BackendResponse::ok(
+        format!("Found {} similar papers.", papers.len()),
+        papers,
+    ))
+}
+
 #[derive(Serialize)]
 pub struct Stats {
     total_papers: i64,

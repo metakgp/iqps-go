@@ -4,6 +4,9 @@ import './styles/file_card.scss';
 import { FaRegTrashAlt } from "react-icons/fa";
 import { UploadFileData } from "./UploadForm";
 import Spinner from "../Spinner/Spinner";
+import useSimilarPapers from "../../utils/Hooks/useSimilarPapers";
+
+const MAX_SIMILAR_LINKS = 3;
 
 export interface IFileCardProps {
     file: UploadFileData;
@@ -14,6 +17,9 @@ export interface IFileCardProps {
 };
 
 export function FileCard({ file: { qp: qPaper, ocr }, removeQPaper, edit, invalidDetails, runningOcr }: IFileCardProps) {
+    // Only check once OCR has filled in valid details
+    const similarPapers = useSimilarPapers(ocr && !invalidDetails ? qPaper : null);
+
     return (
         <div className="file-card">
             <div className="file-card-icon">
@@ -34,6 +40,19 @@ export function FileCard({ file: { qp: qPaper, ocr }, removeQPaper, edit, invali
                         </div>
                         {invalidDetails &&
                             <p className="error-msg">Invalid course details</p>
+                        }
+                        {similarPapers.length > 0 &&
+                            <p className="similar-warning">
+                                {similarPapers.length === 1 ? 'A similar paper is' : `${similarPapers.length} similar papers are`} already on IQPS:{' '}
+                                {similarPapers.slice(0, MAX_SIMILAR_LINKS).map((paper, i) => <span key={paper.id}>
+                                    {i > 0 && ', '}
+                                    <a href={paper.filelink} target="_blank" rel="noopener noreferrer">
+                                        {`${paper.year} ${paper.exam || 'paper'}${paper.semester ? ` (${paper.semester})` : ''}`}
+                                    </a>
+                                </span>)}
+                                {similarPapers.length > MAX_SIMILAR_LINKS && ` and ${similarPapers.length - MAX_SIMILAR_LINKS} more`}
+                                . Please check it isn't the same paper before uploading.
+                            </p>
                         }
                     </> :
                         <p className="processing-msg">{runningOcr ? "Processing file" : "Waiting to process file"} <Spinner /></p>
