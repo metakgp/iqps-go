@@ -29,17 +29,30 @@ CREATE INDEX IF NOT EXISTS idx_course_name_trgm ON iqps USING gin (course_name g
 
 /// Query to get similar papers. Matches `course_code` ($1) always. Other parameters are optional and can be enabled or disabled using the arguments to this function.
 ///
+/// `fields` is the list of columns to select (eg: [`ADMIN_DASHBOARD_QP_FIELDS`] or [`SEARCH_QP_FIELDS`]). If `approved_only` is true, only approved papers are matched.
+///
 /// Query parameters:
 /// `$1` - `course_code``
 /// `$2` - `year`
 /// `$3` - `semester`
 /// `$3` - `exam`
-pub fn get_similar_papers_query(year: bool, semester: bool, exam: bool) -> String {
+pub fn get_similar_papers_query(
+    fields: &str,
+    approved_only: bool,
+    year: bool,
+    semester: bool,
+    exam: bool,
+) -> String {
     let mut param_num = 1;
 
     format!(
-        "SELECT {} from iqps where is_deleted=false and course_code = $1 {} {} {}",
-        ADMIN_DASHBOARD_QP_FIELDS,
+        "SELECT {} from iqps where is_deleted=false {}and course_code = $1 {} {} {}",
+        fields,
+        if approved_only {
+            "and approve_status=true "
+        } else {
+            ""
+        },
         if year {
             param_num += 1;
             format!("AND year=${}", param_num)
@@ -215,3 +228,32 @@ pub const GET_APPROVED_COUNT: &str = "SELECT COUNT(*) FROM iqps WHERE approve_st
 
 /// Get total number of courses
 pub const GET_TOTAL_COURSES_COUNT: &str = "SELECT COUNT(DISTINCT course_code) FROM iqps";
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn similar_papers_query_admin_matches_unapproved_papers() {
+        let query = get_similar_papers_query(ADMIN_DASHBOARD_QP_FIELDS, false, true, true, true);
+
+        assert!(query.starts_with(&format!("SELECT {} from iqps", ADMIN_DASHBOARD_QP_FIELDS)));
+        assert!(!query.contains("approve_status=true"));
+        assert!(query.contains("AND year=$2"));
+        assert!(query.contains("AND semester=$3"));
+        assert!(query.contains("AND exam=$4"));
+    }
+
+    #[test]
+    fn similar_papers_query_public_matches_only_approved_papers() {
+        let query = get_similar_papers_query(SEARCH_QP_FIELDS, true, true, false, true);
+
+        assert!(query.starts_with(&format!("SELECT {} from iqps", SEARCH_QP_FIELDS)));
+        assert!(!query.contains("upload_timestamp"));
+        assert!(query.contains("is_deleted=false and approve_status=true and course_code = $1"));
+        // Parameters stay numbered in order when one is skipped
+        assert!(query.contains("AND year=$2"));
+        assert!(!query.contains("AND semester="));
+        assert!(query.contains("AND exam=$3"));
+    }
+}
