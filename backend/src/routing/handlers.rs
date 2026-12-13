@@ -10,6 +10,7 @@ use axum::{
     http::StatusCode,
     Extension,
 };
+use chrono::Datelike;
 use color_eyre::eyre::{eyre, ContextCompat, Result};
 use http::HeaderMap;
 use serde::Serialize;
@@ -23,7 +24,7 @@ use serde::Deserialize;
 use crate::{
     auth::{self, Auth},
     pathutils::PaperCategory,
-    qp::{self, AdminDashboardQP, Exam, WithUrl},
+    qp::{self, AdminDashboardQP, Exam, Semester, WithUrl},
     slack::send_slack_message,
 };
 
@@ -267,6 +268,69 @@ pub struct FileDetails {
     pub note: String,
 }
 
+impl FileDetails {
+    /// Checks the fields that are persisted as text but decoded into stricter types
+    /// when a paper is read back from the database.
+    ///
+    /// The upload endpoint is public, so this cannot rely on the frontend validation.
+    /// If an invalid `exam` or `semester` reaches the database, every query that
+    /// decodes the affected row fails, taking the admin dashboard down with it.
+    pub(crate) fn validate(&self) -> Result<(), String> {
+        if !is_valid_course_code(&self.course_code) {
+            return Err(
+                "Invalid course code. Expected two letters followed by five digits.".into(),
+            );
+        }
+
+        let course_name = self.course_name.trim();
+        if course_name.is_empty() || course_name.eq_ignore_ascii_case("unknown course") {
+            return Err("Invalid course name.".into());
+        }
+
+        let current_year = chrono::Utc::now().year();
+        if self.year < 1900 || self.year > current_year {
+            return Err(format!(
+                "Invalid year. Expected a year between 1900 and {}.",
+                current_year
+            ));
+        }
+
+        if self.exam.is_empty() {
+            return Err(
+                "Invalid exam type. Expected midsem, endsem, or ct followed by an optional number."
+                    .into(),
+            );
+        }
+        Exam::try_from(self.exam.as_str()).map_err(|_| {
+            format!(
+                "Invalid exam type '{}'. Expected midsem, endsem, or ct followed by an optional number.",
+                self.exam
+            )
+        })?;
+
+        if self.semester.is_empty() {
+            return Err("Invalid semester. Expected autumn or spring.".into());
+        }
+        Semester::try_from(self.semester.as_str()).map_err(|_| {
+            format!(
+                "Invalid semester '{}'. Expected autumn or spring.",
+                self.semester
+            )
+        })?;
+
+        Ok(())
+    }
+}
+
+/// Returns true when the course code has the `XX12345` format used by IIT Kharagpur.
+fn is_valid_course_code(course_code: &str) -> bool {
+    let bytes = course_code.as_bytes();
+
+    bytes.len() == 7
+        && bytes[..2].iter().all(|byte| byte.is_ascii_alphabetic())
+        && bytes[2..].iter().all(|byte| byte.is_ascii_digit())
+}
+
 /// 10 MiB file size limit
 const FILE_SIZE_LIMIT: usize = 10 << 20;
 #[derive(Serialize)]
@@ -329,7 +393,15 @@ pub async fn upload(
     }
 
     let files = files;
-    let file_details: Vec<FileDetails> = serde_json::from_str(&file_details)?;
+    let file_details: Vec<FileDetails> = match serde_json::from_str(&file_details) {
+        Ok(details) => details,
+        Err(e) => {
+            return Ok(BackendResponse::error(
+                format!("Invalid `file_details` field: {}", e),
+                StatusCode::BAD_REQUEST,
+            ));
+        }
+    };
 
     if files.len() > state.env_vars.max_upload_limit {
         return Ok(BackendResponse::error(
@@ -354,6 +426,11 @@ pub async fn upload(
 
     for ((file_headers, file_data), details) in files_iter {
         let filename = details.filename.clone();
+
+        if let Err(message) = details.validate() {
+            upload_statuses.push(UploadStatus::error(filename, message));
+            continue;
+        }
 
         if file_data.len() > FILE_SIZE_LIMIT {
             upload_statuses.push(UploadStatus::error(
@@ -433,19 +510,25 @@ pub async fn upload(
             "THIS SHOULD NEVER HAPPEN. REPORT IMMEDIATELY. ~~ALSO THIS WOULDN'T HAPPEN IF RUST HAD STABLE ASYNC CLOSURES.~~ CORRECTION: ASYNC CLOSURES ARE STABLE. THE ALTERNATIVE IS INSANE. THIS IS BETTER.".into()));
     }
 
-    let total_count = state.db.get_unapproved_papers_count().await?;
-    let count = upload_statuses.len();
-    let message = format!(
-        "🔔 {} uploaded to IQPS!\n\n<https://qp.metakgp.org/admin|Review> | Total Unapproved papers: *{}*",
-        if count == 1 {
-            "A new paper was".into()
-        } else {
-            format!("{} new papers were", count)
-        },
-        total_count
-    );
+    let uploaded_count = upload_statuses
+        .iter()
+        .filter(|status| status.status == "success")
+        .count();
 
-    let _ = send_slack_message(&state.env_vars.slack_webhook_url, &message).await;
+    if uploaded_count > 0 {
+        let total_count = state.db.get_unapproved_papers_count().await?;
+        let message = format!(
+            "🔔 {} uploaded to IQPS!\n\n<https://qp.metakgp.org/admin|Review> | Total Unapproved papers: *{}*",
+            if uploaded_count == 1 {
+                "A new paper was".into()
+            } else {
+                format!("{} new papers were", uploaded_count)
+            },
+            total_count
+        );
+
+        let _ = send_slack_message(&state.env_vars.slack_webhook_url, &message).await;
+    }
 
     Ok(BackendResponse::ok(
         format!("Successfully processed {} files", upload_statuses.len()),
@@ -599,4 +682,103 @@ pub async fn get_stats(State(state): HandlerState) -> HandlerReturn<Stats> {
     let total_papers = state.db.get_approved_count().await?;
     let total_courses = state.db.get_total_courses_count().await?;
     Ok(BackendResponse::ok(format!("Found {} papers.", total_papers), Stats { total_papers, total_courses }))
+}
+
+#[cfg(test)]
+mod tests {
+    use chrono::Datelike;
+
+    use super::FileDetails;
+
+    fn valid_details() -> FileDetails {
+        FileDetails {
+            course_code: "CS10003".into(),
+            course_name: "Programming and Data Structures".into(),
+            year: 2024,
+            exam: "midsem".into(),
+            semester: "autumn".into(),
+            filename: "CS10003_2024.pdf".into(),
+            note: String::new(),
+        }
+    }
+
+    #[test]
+    fn accepts_every_supported_exam_and_semester() {
+        for exam in ["midsem", "endsem", "ct", "ct1", "ct12"] {
+            let mut details = valid_details();
+            details.exam = exam.into();
+            assert!(details.validate().is_ok(), "rejected exam {}", exam);
+        }
+
+        for semester in ["autumn", "spring"] {
+            let mut details = valid_details();
+            details.semester = semester.into();
+            assert!(
+                details.validate().is_ok(),
+                "rejected semester {}",
+                semester
+            );
+        }
+    }
+
+    #[test]
+    fn rejects_unknown_exam_and_semester() {
+        let mut details = valid_details();
+        details.exam = "winter".into();
+        assert!(details.validate().is_err());
+
+        let mut details = valid_details();
+        details.semester = "monsoon".into();
+        assert!(details.validate().is_err());
+    }
+
+    #[test]
+    fn rejects_empty_exam_and_semester() {
+        let mut details = valid_details();
+        details.exam.clear();
+        assert!(details.validate().is_err());
+
+        let mut details = valid_details();
+        details.semester.clear();
+        assert!(details.validate().is_err());
+    }
+
+    #[test]
+    fn rejects_malformed_course_codes() {
+        for course_code in ["", "CS1000", "CS100033", "C110003", "CS1000A", "C S10003"] {
+            let mut details = valid_details();
+            details.course_code = course_code.into();
+            assert!(
+                details.validate().is_err(),
+                "accepted course code {:?}",
+                course_code
+            );
+        }
+
+        let mut details = valid_details();
+        details.course_code = "cs10003".into();
+        assert!(details.validate().is_ok());
+    }
+
+    #[test]
+    fn rejects_missing_course_names() {
+        for course_name in ["", "   ", "Unknown Course"] {
+            let mut details = valid_details();
+            details.course_name = course_name.into();
+            assert!(
+                details.validate().is_err(),
+                "accepted course name {:?}",
+                course_name
+            );
+        }
+    }
+
+    #[test]
+    fn rejects_out_of_range_years() {
+        for year in [0, 1899, chrono::Utc::now().year() + 1] {
+            let mut details = valid_details();
+            details.year = year;
+            assert!(details.validate().is_err(), "accepted year {}", year);
+        }
+    }
 }

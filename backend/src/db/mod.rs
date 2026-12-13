@@ -288,6 +288,13 @@ impl Database {
         &self,
         file_details: FileDetails,
     ) -> Result<(Transaction<'c, Postgres>, i32), color_eyre::eyre::Error> {
+        // The upload handler validates each file before calling this function so it can
+        // report a useful per-file error. Keep the check here as well so no other caller
+        // can insert metadata that the read path is unable to decode.
+        file_details
+            .validate()
+            .map_err(|message| eyre!("Invalid question paper details: {}.", message))?;
+
         let mut tx = self.connection.begin().await?;
 
         let FileDetails {
