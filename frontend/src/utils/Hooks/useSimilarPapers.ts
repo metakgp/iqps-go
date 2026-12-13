@@ -31,10 +31,9 @@ function useSimilarPapers(qp: IQuestionPaper | null, delay = 600): ISearchResult
   const requestKey = request === null ? null : JSON.stringify(request);
 
   useEffect(() => {
-    if (requestKey === null) {
-      setSimilarPapers([]);
-      return;
-    }
+    // Clear the previous result first, so a warning for old details is never shown for new ones
+    setSimilarPapers([]);
+    if (requestKey === null) return;
     const request: IEndpointTypes['similar-public']['request'] = JSON.parse(requestKey);
 
     let cancelled = false;
