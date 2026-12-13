@@ -65,8 +65,13 @@ pub fn get_similar_papers_query(year: bool, semester: bool, exam: bool) -> Strin
 pub const SOFT_DELETE_ANY_BY_ID: &str =
     "UPDATE iqps SET approve_status=false, is_deleted = true WHERE id=$1";
 
-/// Hard deletes a paper (removes it from the database)
-pub const HARD_DELETE_BY_ID: &str = "DELETE FROM iqps WHERE id=$1";
+/// Restores soft-deleted papers to the approval queue and returns the affected IDs.
+pub const RESTORE_TRASHED_PAPERS: &str =
+    "UPDATE iqps SET is_deleted=false, approve_status=false WHERE id = ANY($1) AND is_deleted=true RETURNING id";
+
+/// Permanently deletes a paper that is still in the trash.
+pub const HARD_DELETE_BY_ID: &str =
+    "DELETE FROM iqps WHERE id=$1 AND is_deleted=true RETURNING filelink";
 
 /// Gets all soft-deleted papers ([`crate::db::models::DBAdminDashboardQP`]) from the database
 pub fn get_get_soft_deleted_papers_query() -> String {

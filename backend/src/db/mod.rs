@@ -236,28 +236,25 @@ impl Database {
         Ok(papers)
     }
 
-    /// Permanently deletes a paper from the database
+    /// Returns the IDs of the trashed papers restored to the approval queue.
+    pub async fn restore_trashed_papers(&self, ids: &[i32]) -> Result<Vec<i32>, sqlx::Error> {
+        sqlx::query_scalar(queries::RESTORE_TRASHED_PAPERS)
+            .bind(ids)
+            .fetch_all(&self.connection)
+            .await
+    }
+
+    /// Returns the transaction and file link after deleting a paper still in the trash.
     pub async fn hard_delete(
         &self,
         id: i32,
-    ) -> Result<Transaction<'_, Postgres>, color_eyre::eyre::Error> {
+    ) -> Result<Option<(Transaction<'_, Postgres>, String)>, sqlx::Error> {
         let mut tx = self.connection.begin().await?;
-        let rows_affected = sqlx::query(queries::HARD_DELETE_BY_ID)
+        let filelink = sqlx::query_scalar(queries::HARD_DELETE_BY_ID)
             .bind(id)
-            .execute(&mut *tx)
-            .await?
-            .rows_affected();
-        if rows_affected > 1 {
-            tx.rollback().await?;
-            return Err(eyre!(
-                "Error: {} (> 1) papers were deleted. Rolling back.",
-                rows_affected
-            ));
-        } else if rows_affected < 1 {
-            tx.rollback().await?;
-            return Err(eyre!("Error: No papers were deleted."));
-        }
-        Ok(tx)
+            .fetch_optional(&mut *tx)
+            .await?;
+        Ok(filelink.map(|filelink| (tx, filelink)))
     }
 
     /// Returns all papers that match one or more of the specified properties exactly. `course_name` is required, other properties are optional.

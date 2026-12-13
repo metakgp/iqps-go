@@ -479,9 +479,31 @@ pub async fn delete(State(state): HandlerState, Json(body): Json<DeleteReq>) -> 
 }
 
 #[derive(Deserialize)]
-/// The request format for the hard delete endpoint
-pub struct HardDeleteReq {
+/// The request format for bulk trash actions.
+pub struct PaperIds {
     ids: Vec<i32>,
+}
+
+/// Restores papers from the trash and returns the IDs moved to the approval queue.
+pub async fn restore(
+    State(state): HandlerState,
+    Json(body): Json<PaperIds>,
+) -> HandlerReturn<Vec<i32>> {
+    if body.ids.is_empty() {
+        return Ok(BackendResponse::error(
+            "Select at least one paper to restore.".into(),
+            StatusCode::BAD_REQUEST,
+        ));
+    }
+
+    let restored_ids = state.db.restore_trashed_papers(&body.ids).await?;
+    let message = match restored_ids.len() {
+        0 => "The selected papers are no longer in the trash.".into(),
+        1 => "Restored 1 paper to the approval queue.".into(),
+        count => format!("Restored {} papers to the approval queue.", count),
+    };
+
+    Ok(BackendResponse::ok(message, restored_ids))
 }
 
 #[derive(Serialize)]
@@ -512,29 +534,29 @@ impl DeleteStatus {
 
 /// Hard deletes papers from a list of ids.
 ///
-/// Request format - [`HardDeleteReq`]
+/// Request format - [`PaperIds`]
 pub async fn hard_delete(
     State(state): HandlerState,
-    Json(body): Json<HardDeleteReq>,
+    Json(body): Json<PaperIds>,
 ) -> HandlerReturn<Vec<DeleteStatus>> {
     let mut delete_statuses = Vec::<DeleteStatus>::new();
     let mut deleted_count = 0;
     for id in body.ids {
-        if let Ok(paper) = state.db.get_paper_by_id(id).await {
-            let tx = state.db.hard_delete(id).await?;
-            let filepath = state.env_vars.paths.get_path_from_slug(&paper.qp.filelink);
-            if fs::remove_file(&filepath).await.is_ok() {
-                if tx.commit().await.is_ok() {
-                    delete_statuses.push(DeleteStatus::ok(id));
-                    deleted_count += 1;
-                } else {
-                    delete_statuses
-                        .push(DeleteStatus::error(id, "Error committing the transaction."));
-                }
+        let Some((tx, filelink)) = state.db.hard_delete(id).await? else {
+            delete_statuses.push(DeleteStatus::error(id, "Paper is no longer in the trash."));
+            continue;
+        };
+        let filepath = state.env_vars.paths.get_path_from_slug(&filelink);
+        if fs::remove_file(&filepath).await.is_ok() {
+            if tx.commit().await.is_ok() {
+                delete_statuses.push(DeleteStatus::ok(id));
+                deleted_count += 1;
             } else {
-                tx.rollback().await?;
-                delete_statuses.push(DeleteStatus::error(id, "Failed to delete file."));
+                delete_statuses.push(DeleteStatus::error(id, "Error committing the transaction."));
             }
+        } else {
+            tx.rollback().await?;
+            delete_statuses.push(DeleteStatus::error(id, "Failed to delete file."));
         }
     }
 
