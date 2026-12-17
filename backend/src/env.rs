@@ -147,3 +147,156 @@ impl EnvVars {
         Hmac::new_from_slice(self.jwt_secret.as_bytes())
     }
 }
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use std::sync::Mutex;
+
+    static ENV_LOCK: Mutex<()> = Mutex::new(());
+
+    const REQUIRED_VARS: [(&str, &str); 8] = [
+        ("DB_NAME", "iqps_test"),
+        ("DB_HOST", "localhost"),
+        ("DB_PORT", "5432"),
+        ("DB_USER", "postgres"),
+        ("DB_PASSWORD", "secret"),
+        ("GH_CLIENT_ID", "client_id"),
+        ("JWT_SECRET", "super_secret_jwt_key_123"),
+        ("GH_CLIENT_SECRET", "client_secret"),
+    ];
+
+    const OPTIONAL_VARS: [&str; 11] = [
+        "GH_ORG_NAME",
+        "GH_ORG_TEAM_SLUG",
+        "GH_ADMIN_USERNAMES",
+        "SLACK_WEBHOOK_URL",
+        "MAX_UPLOAD_LIMIT",
+        "LOG_LOCATION",
+        "STATIC_FILES_URL",
+        "STATIC_FILE_STORAGE_LOCATION",
+        "UPLOADED_QPS_PATH",
+        "LIBRARY_QPS_PATH",
+        "SERVER_PORT",
+    ];
+
+    fn set_required_env() {
+        for (k, v) in REQUIRED_VARS {
+            unsafe { std::env::set_var(k, v) };
+        }
+    }
+
+    fn clear_all_env() {
+        for (k, _) in REQUIRED_VARS {
+            unsafe { std::env::remove_var(k) };
+        }
+        for k in OPTIONAL_VARS {
+            unsafe { std::env::remove_var(k) };
+        }
+        unsafe { std::env::remove_var("CORS_ALLOWED_ORIGINS") };
+    }
+
+    #[test]
+    fn parse_succeeds_with_required_vars_and_defaults() {
+        let _guard = ENV_LOCK.lock().unwrap();
+        clear_all_env();
+        set_required_env();
+
+        let env = EnvVars::parse().expect("parse should succeed with required env vars");
+        assert_eq!(env.db_name, "iqps_test");
+        assert_eq!(env.db_host, "localhost");
+        assert_eq!(env.db_port, "5432");
+        assert_eq!(env.db_user, "postgres");
+        assert_eq!(env.db_password, "secret");
+        assert_eq!(env.gh_client_id, "client_id");
+        assert_eq!(env.gh_client_secret, "client_secret");
+        assert_eq!(env.max_upload_limit, 10);
+        assert_eq!(env.log_location, PathBuf::from("./log/application.log"));
+        assert_eq!(env.server_port, 8080);
+        assert_eq!(
+            env.cors_allowed_origins,
+            "https://qp.metakgp.org,http://localhost:5173"
+        );
+        assert!(env.get_jwt_key().is_ok());
+
+        clear_all_env();
+    }
+
+    #[test]
+    fn parse_respects_optional_overrides() {
+        let _guard = ENV_LOCK.lock().unwrap();
+        clear_all_env();
+        set_required_env();
+        unsafe {
+            std::env::set_var("GH_ORG_NAME", "metakgp");
+            std::env::set_var("MAX_UPLOAD_LIMIT", "25");
+            std::env::set_var("SERVER_PORT", "9090");
+            std::env::set_var("CORS_ALLOWED_ORIGINS", "https://example.com");
+        }
+
+        let env = EnvVars::parse().expect("parse should succeed with overrides");
+        assert_eq!(env.gh_org_name, "metakgp");
+        assert_eq!(env.max_upload_limit, 25);
+        assert_eq!(env.server_port, 9090);
+        assert_eq!(env.cors_allowed_origins, "https://example.com");
+
+        clear_all_env();
+    }
+
+    #[test]
+    fn parse_fails_when_required_var_missing() {
+        let _guard = ENV_LOCK.lock().unwrap();
+        clear_all_env();
+        set_required_env();
+        unsafe { std::env::remove_var("DB_NAME") };
+
+        assert!(EnvVars::parse().is_err());
+
+        clear_all_env();
+    }
+
+    #[test]
+    fn parse_fails_on_invalid_numeric_vars() {
+        let _guard = ENV_LOCK.lock().unwrap();
+        clear_all_env();
+        set_required_env();
+        unsafe { std::env::set_var("MAX_UPLOAD_LIMIT", "not_a_number") };
+        assert!(EnvVars::parse().is_err());
+
+        unsafe {
+            std::env::set_var("MAX_UPLOAD_LIMIT", "10");
+            std::env::set_var("SERVER_PORT", "invalid_port");
+        }
+        assert!(EnvVars::parse().is_err());
+
+        clear_all_env();
+    }
+
+    #[test]
+    fn process_resolves_paths_and_absolute_log_location() {
+        let _guard = ENV_LOCK.lock().unwrap();
+        clear_all_env();
+        set_required_env();
+
+        let base = std::env::temp_dir().join("iqps_env_test");
+        let uploaded = base.join("uploaded");
+        let library = base.join("library");
+        std::fs::create_dir_all(uploaded.join("unapproved")).unwrap();
+        std::fs::create_dir_all(&library).unwrap();
+
+        unsafe {
+            std::env::set_var("STATIC_FILE_STORAGE_LOCATION", &base);
+            std::env::set_var("UPLOADED_QPS_PATH", &uploaded);
+            std::env::set_var("LIBRARY_QPS_PATH", &library);
+        }
+
+        let env = EnvVars::parse()
+            .expect("parse should succeed")
+            .process()
+            .expect("process should succeed");
+        assert!(env.log_location.is_absolute());
+
+        clear_all_env();
+        let _ = std::fs::remove_dir_all(&base);
+    }
+}
