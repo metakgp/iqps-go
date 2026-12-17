@@ -69,39 +69,45 @@ pub struct EnvVars {
 impl EnvVars {
     /// Parses the environment variables into the struct
     pub fn parse() -> Result<Self, Box<dyn std::error::Error>> {
-        let db_name = std::env::var("DB_NAME")?;
-        let db_host = std::env::var("DB_HOST")?;
-        let db_port = std::env::var("DB_PORT")?;
-        let db_user = std::env::var("DB_USER")?;
-        let db_password = std::env::var("DB_PASSWORD")?;
-        let gh_client_id = std::env::var("GH_CLIENT_ID")?;
-        let jwt_secret = std::env::var("JWT_SECRET")?;
-        let gh_client_secret = std::env::var("GH_CLIENT_SECRET")?;
-        let gh_org_name = std::env::var("GH_ORG_NAME").unwrap_or_default();
-        let gh_org_team_slug = std::env::var("GH_ORG_TEAM_SLUG").unwrap_or_default();
-        let gh_admin_usernames = std::env::var("GH_ADMIN_USERNAMES").unwrap_or_default();
-        let slack_webhook_url = std::env::var("SLACK_WEBHOOK_URL").unwrap_or_default();
-        let max_upload_limit: usize = std::env::var("MAX_UPLOAD_LIMIT")
+        Self::parse_with(|key| std::env::var(key))
+    }
+
+    fn parse_with(
+        read_var: impl Fn(&str) -> Result<String, std::env::VarError>,
+    ) -> Result<Self, Box<dyn std::error::Error>> {
+        let db_name = read_var("DB_NAME")?;
+        let db_host = read_var("DB_HOST")?;
+        let db_port = read_var("DB_PORT")?;
+        let db_user = read_var("DB_USER")?;
+        let db_password = read_var("DB_PASSWORD")?;
+        let gh_client_id = read_var("GH_CLIENT_ID")?;
+        let jwt_secret = read_var("JWT_SECRET")?;
+        let gh_client_secret = read_var("GH_CLIENT_SECRET")?;
+        let gh_org_name = read_var("GH_ORG_NAME").unwrap_or_default();
+        let gh_org_team_slug = read_var("GH_ORG_TEAM_SLUG").unwrap_or_default();
+        let gh_admin_usernames = read_var("GH_ADMIN_USERNAMES").unwrap_or_default();
+        let slack_webhook_url = read_var("SLACK_WEBHOOK_URL").unwrap_or_default();
+        let max_upload_limit: usize = read_var("MAX_UPLOAD_LIMIT")
             .map(|s| s.parse())
             .unwrap_or(Ok(10))?;
-        let log_location = std::env::var("LOG_LOCATION")
+        let log_location = read_var("LOG_LOCATION")
             .unwrap_or("./log/application.log".to_string())
             .into();
         let static_files_url =
-            std::env::var("STATIC_FILES_URL").unwrap_or("https://static.metakgp.org".to_string());
-        let static_file_storage_location = std::env::var("STATIC_FILE_STORAGE_LOCATION")
+            read_var("STATIC_FILES_URL").unwrap_or("https://static.metakgp.org".to_string());
+        let static_file_storage_location = read_var("STATIC_FILE_STORAGE_LOCATION")
             .unwrap_or("/srv/static".to_string())
             .into();
-        let uploaded_qps_path = std::env::var("UPLOADED_QPS_PATH")
+        let uploaded_qps_path = read_var("UPLOADED_QPS_PATH")
             .unwrap_or("/iqps/uploaded".to_string())
             .into();
-        let library_qps_path = std::env::var("LIBRARY_QPS_PATH")
+        let library_qps_path = read_var("LIBRARY_QPS_PATH")
             .unwrap_or("/peqp/qp".to_string())
             .into();
-        let server_port: i32 = std::env::var("SERVER_PORT")
+        let server_port: i32 = read_var("SERVER_PORT")
             .map(|s| s.parse())
             .unwrap_or(Ok(8080))?;
-        let cors_allowed_origins = std::env::var("CORS_ALLOWED_ORIGINS")
+        let cors_allowed_origins = read_var("CORS_ALLOWED_ORIGINS")
             .unwrap_or("https://qp.metakgp.org,http://localhost:5173".to_string());
 
         Ok(Self {
@@ -151,9 +157,7 @@ impl EnvVars {
 #[cfg(test)]
 mod tests {
     use super::*;
-    use std::sync::Mutex;
-
-    static ENV_LOCK: Mutex<()> = Mutex::new(());
+    use std::{collections::HashMap, env::VarError, num::ParseIntError};
 
     const REQUIRED_VARS: [(&str, &str); 8] = [
         ("DB_NAME", "iqps_test"),
@@ -166,43 +170,18 @@ mod tests {
         ("GH_CLIENT_SECRET", "client_secret"),
     ];
 
-    const OPTIONAL_VARS: [&str; 11] = [
-        "GH_ORG_NAME",
-        "GH_ORG_TEAM_SLUG",
-        "GH_ADMIN_USERNAMES",
-        "SLACK_WEBHOOK_URL",
-        "MAX_UPLOAD_LIMIT",
-        "LOG_LOCATION",
-        "STATIC_FILES_URL",
-        "STATIC_FILE_STORAGE_LOCATION",
-        "UPLOADED_QPS_PATH",
-        "LIBRARY_QPS_PATH",
-        "SERVER_PORT",
-    ];
-
-    fn set_required_env() {
-        for (k, v) in REQUIRED_VARS {
-            unsafe { std::env::set_var(k, v) };
-        }
-    }
-
-    fn clear_all_env() {
-        for (k, _) in REQUIRED_VARS {
-            unsafe { std::env::remove_var(k) };
-        }
-        for k in OPTIONAL_VARS {
-            unsafe { std::env::remove_var(k) };
-        }
-        unsafe { std::env::remove_var("CORS_ALLOWED_ORIGINS") };
+    fn parse_test_vars(vars: HashMap<&str, &str>) -> Result<EnvVars, Box<dyn std::error::Error>> {
+        EnvVars::parse_with(|key| {
+            vars.get(key)
+                .map(|value| value.to_string())
+                .ok_or(VarError::NotPresent)
+        })
     }
 
     #[test]
     fn parse_succeeds_with_required_vars_and_defaults() {
-        let _guard = ENV_LOCK.lock().unwrap();
-        clear_all_env();
-        set_required_env();
-
-        let env = EnvVars::parse().expect("parse should succeed with required env vars");
+        let env = parse_test_vars(HashMap::from(REQUIRED_VARS))
+            .expect("parse should succeed with required env vars");
         assert_eq!(env.db_name, "iqps_test");
         assert_eq!(env.db_host, "localhost");
         assert_eq!(env.db_port, "5432");
@@ -218,85 +197,66 @@ mod tests {
             "https://qp.metakgp.org,http://localhost:5173"
         );
         assert!(env.get_jwt_key().is_ok());
-
-        clear_all_env();
     }
 
     #[test]
     fn parse_respects_optional_overrides() {
-        let _guard = ENV_LOCK.lock().unwrap();
-        clear_all_env();
-        set_required_env();
-        unsafe {
-            std::env::set_var("GH_ORG_NAME", "metakgp");
-            std::env::set_var("MAX_UPLOAD_LIMIT", "25");
-            std::env::set_var("SERVER_PORT", "9090");
-            std::env::set_var("CORS_ALLOWED_ORIGINS", "https://example.com");
-        }
+        let mut vars = HashMap::from(REQUIRED_VARS);
+        vars.extend([
+            ("GH_ORG_NAME", "metakgp"),
+            ("MAX_UPLOAD_LIMIT", "25"),
+            ("SERVER_PORT", "9090"),
+            ("CORS_ALLOWED_ORIGINS", "https://example.com"),
+        ]);
 
-        let env = EnvVars::parse().expect("parse should succeed with overrides");
+        let env = parse_test_vars(vars).expect("parse should succeed with overrides");
         assert_eq!(env.gh_org_name, "metakgp");
         assert_eq!(env.max_upload_limit, 25);
         assert_eq!(env.server_port, 9090);
         assert_eq!(env.cors_allowed_origins, "https://example.com");
-
-        clear_all_env();
     }
 
     #[test]
     fn parse_fails_when_required_var_missing() {
-        let _guard = ENV_LOCK.lock().unwrap();
-        clear_all_env();
-        set_required_env();
-        unsafe { std::env::remove_var("DB_NAME") };
+        let mut vars = HashMap::from(REQUIRED_VARS);
+        vars.remove("DB_NAME");
 
-        assert!(EnvVars::parse().is_err());
-
-        clear_all_env();
+        let error = parse_test_vars(vars).err().expect("DB_NAME is required");
+        assert_eq!(
+            error.downcast_ref::<VarError>(),
+            Some(&VarError::NotPresent)
+        );
     }
 
     #[test]
     fn parse_fails_on_invalid_numeric_vars() {
-        let _guard = ENV_LOCK.lock().unwrap();
-        clear_all_env();
-        set_required_env();
-        unsafe { std::env::set_var("MAX_UPLOAD_LIMIT", "not_a_number") };
-        assert!(EnvVars::parse().is_err());
+        for key in ["MAX_UPLOAD_LIMIT", "SERVER_PORT"] {
+            let mut vars = HashMap::from(REQUIRED_VARS);
+            vars.insert(key, "not_a_number");
 
-        unsafe {
-            std::env::set_var("MAX_UPLOAD_LIMIT", "10");
-            std::env::set_var("SERVER_PORT", "invalid_port");
+            let error = parse_test_vars(vars)
+                .err()
+                .unwrap_or_else(|| panic!("{key} should reject non-numeric input"));
+            assert!(error.is::<ParseIntError>());
         }
-        assert!(EnvVars::parse().is_err());
-
-        clear_all_env();
     }
 
     #[test]
     fn process_resolves_paths_and_absolute_log_location() {
-        let _guard = ENV_LOCK.lock().unwrap();
-        clear_all_env();
-        set_required_env();
+        let root = tempfile::tempdir().expect("create isolated test directory");
+        let uploaded = PathBuf::from("uploaded");
+        let library = PathBuf::from("library");
+        std::fs::create_dir(root.path().join(&uploaded)).unwrap();
+        std::fs::create_dir(root.path().join(&library)).unwrap();
 
-        let base = std::env::temp_dir().join("iqps_env_test");
-        let uploaded = base.join("uploaded");
-        let library = base.join("library");
-        std::fs::create_dir_all(uploaded.join("unapproved")).unwrap();
-        std::fs::create_dir_all(&library).unwrap();
+        let mut env = parse_test_vars(HashMap::from(REQUIRED_VARS)).expect("parse should succeed");
+        env.static_file_storage_location = root.path().to_path_buf();
+        env.uploaded_qps_path = uploaded.clone();
+        env.library_qps_path = library;
 
-        unsafe {
-            std::env::set_var("STATIC_FILE_STORAGE_LOCATION", &base);
-            std::env::set_var("UPLOADED_QPS_PATH", &uploaded);
-            std::env::set_var("LIBRARY_QPS_PATH", &library);
-        }
-
-        let env = EnvVars::parse()
-            .expect("parse should succeed")
-            .process()
-            .expect("process should succeed");
+        let env = env.process().expect("process should succeed");
         assert!(env.log_location.is_absolute());
-
-        clear_all_env();
-        let _ = std::fs::remove_dir_all(&base);
+        assert!(root.path().join(&uploaded).join("unapproved").is_dir());
+        assert!(root.path().join(uploaded).join("approved").is_dir());
     }
 }
