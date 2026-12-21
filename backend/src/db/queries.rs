@@ -178,12 +178,20 @@ pub fn get_qp_search_query(exam_filter: Vec<Exam>) -> String {
                 ORDER BY rank_ix
                 LIMIT 30
             ),
+            prefix_query AS (
+                SELECT to_tsquery('english', string_agg(lexeme || ':*', ' & ')) AS query
+                FROM unnest(string_to_array(trim(regexp_replace(lower($1), '[^[:alnum:]]+', ' ', 'g')), ' ')) AS lexeme
+                WHERE lexeme <> ''
+            ),
             partial_search AS (
                 SELECT id,
-                    ts_rank_cd(fts_course_details, {to_tsquery}) AS rank_score,
-                    row_number() OVER (ORDER BY ts_rank_cd(fts_course_details, {to_tsquery}) DESC) as rank_ix
-                FROM filtered
-                WHERE fts_course_details @@ {to_tsquery} AND approve_status = true
+                    ts_rank_cd(fts_course_details, prefix_query.query) AS rank_score,
+                    row_number() OVER (ORDER BY ts_rank_cd(fts_course_details, prefix_query.query) DESC) AS rank_ix
+                FROM filtered, prefix_query
+                WHERE prefix_query.query IS NOT NULL
+                    AND fts_course_details @@ prefix_query.query
+                    AND approve_status = true
+                ORDER BY rank_ix
                 LIMIT 30
             ),
             result AS (
@@ -199,7 +207,6 @@ pub fn get_qp_search_query(exam_filter: Vec<Exam>) -> String {
                 DESC
             ) SELECT {search_qp_fields} FROM result",
             search_qp_fields = SEARCH_QP_FIELDS,
-            to_tsquery = "to_tsquery('simple', websearch_to_tsquery('simple', $1)::text || ':*')",
             exam_filter = exam_clause_str,
             intermediate_fields = ADMIN_DASHBOARD_QP_FIELDS.split(", ").map(|field| format!("filtered.{}", field)).collect::<Vec<String>>().join(", ")
         )
@@ -255,5 +262,19 @@ mod tests {
         assert!(query.contains("AND year=$2"));
         assert!(!query.contains("AND semester="));
         assert!(query.contains("AND exam=$3"));
+    }
+
+    #[test]
+    fn search_query_prefixes_every_term_with_english_config() {
+        let query = get_qp_search_query(vec![]);
+        let partial = query
+            .split("partial_search AS (")
+            .nth(1)
+            .expect("missing partial_search CTE");
+
+        assert!(query.contains("to_tsquery('english', string_agg(lexeme || ':*', ' & '))"));
+        assert!(!query.contains("websearch_to_tsquery('simple', $1)::text || ':*'"));
+        assert!(partial.contains("prefix_query.query IS NOT NULL"));
+        assert!(partial.contains("ORDER BY rank_ix"));
     }
 }

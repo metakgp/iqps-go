@@ -154,94 +154,127 @@ interface ISuggestionTextInputProps<T> {
 	placeholder?: string;
 	onSuggestionSelect?: (sugg: ISuggestion<T>) => void;
 	onValueChange: (newValue: string) => void;
-	inputProps?: React.InputHTMLAttributes<HTMLInputElement> | {};
+	inputProps?: React.InputHTMLAttributes<HTMLInputElement>;
+	asForm?: boolean;
+	submitRawOnEnter?: boolean;
 }
 export function SuggestionTextInput<T>(props: ISuggestionTextInputProps<T>) {
+	const asForm = props.asForm ?? true;
 	const [suggShown, setSuggShown] = useState<boolean>(false);
-	const [selectedSugg, setSelectedSugg] = useState<number>(0);
-	const suggestionRef = useRef<HTMLDivElement>(null);
-	useClickOutside(suggestionRef, () => {
+	const [selectedSugg, setSelectedSugg] = useState<number>(props.submitRawOnEnter ? -1 : 0);
+	const containerRef = useRef<HTMLDivElement>(null);
+	const formRef = useRef<HTMLFormElement>(null);
+	useClickOutside(asForm ? formRef : containerRef, () => {
 		setSuggShown(false);
 	})
+
+	const selectSuggestion = (sugg: ISuggestion<T>) => {
+		if (props.onSuggestionSelect) {
+			props.onSuggestionSelect(sugg);
+		} else {
+			props.onValueChange(sugg.displayValue);
+		}
+		setSuggShown(false);
+		setSelectedSugg(props.submitRawOnEnter ? -1 : 0);
+	}
 
 	const handleSubmit: React.FormEventHandler<HTMLFormElement> = (e) => {
 		e.preventDefault();
 
-		if (selectedSugg < props.suggestions.length) {
-			if (props.onSuggestionSelect) {
-				props.onSuggestionSelect(props.suggestions[selectedSugg]);
-			} else {
-				props.onValueChange(props.suggestions[selectedSugg].displayValue);
-			}
-			setSuggShown(false);
-			setSelectedSugg(0);
+		if (selectedSugg >= 0 && selectedSugg < props.suggestions.length) {
+			selectSuggestion(props.suggestions[selectedSugg]);
 		}
 	}
 
 	const handleInput: React.FormEventHandler<HTMLInputElement> = (e) => {
 		e.preventDefault();
 		setSuggShown(true);
+		setSelectedSugg(props.submitRawOnEnter ? -1 : 0);
 		props.onValueChange(e.currentTarget.value);
 	}
 
-	const handleKeyDown: React.KeyboardEventHandler<HTMLFormElement> = (e) => {
+	const handleKeyDown: React.KeyboardEventHandler<HTMLElement> = (e) => {
 		if (e.key === 'ArrowDown') {
 			e.preventDefault();
+			setSuggShown(true);
 			setSelectedSugg((currentValue) => {
 				return Math.min(props.suggestions.length - 1, currentValue + 1);
 			})
 		} else if (e.key === 'ArrowUp') {
 			e.preventDefault();
 			setSelectedSugg((currentValue) => {
-				return Math.max(0, currentValue - 1);
+				return Math.max(props.submitRawOnEnter ? -1 : 0, currentValue - 1);
 			})
-		}
-		else if (e.key === 'Enter') {
-			handleSubmit(e);
+		} else if (e.key === 'Escape') {
+			setSuggShown(false);
+			setSelectedSugg(props.submitRawOnEnter ? -1 : 0);
+		} else if (e.key === 'Enter') {
+			if (suggShown && selectedSugg >= 0 && selectedSugg < props.suggestions.length) {
+				e.preventDefault();
+				selectSuggestion(props.suggestions[selectedSugg]);
+			} else if (asForm) {
+				e.preventDefault();
+			} else {
+				setSuggShown(false);
+			}
 		}
 	}
 
-	return <form
-		className="sugg-text-form"
-		onSubmit={handleSubmit}
-		onKeyDown={handleKeyDown}
-	>
+	const content = <>
 		<input
 			{...(props.inputProps ?? {})}
 			type="text"
 			className="sugg-text-input"
 			value={props.value}
 			onInput={handleInput}
-			onFocus={(e) => {
-				e.preventDefault();
+			onFocus={() => {
 				setSuggShown(true);
 			}}
-			aria-autocomplete="none"
+			aria-autocomplete="list"
+			aria-expanded={suggShown && props.suggestions.length > 0}
 			autoComplete="off"
 			placeholder={props.placeholder}
 		/>
 		<div
-			ref={suggestionRef}
-			className={`suggestions ${(suggShown && props.suggestions.length > 0) ? '' : 'hidden'}`}>
+			className={`suggestions ${(suggShown && props.suggestions.length > 0) ? '' : 'hidden'}`}
+			role="listbox"
+		>
 			{props.suggestions.map((sugg, i) => (
 				<button
+					type="button"
+					key={`${sugg.displayValue}-${i}`}
+					role="option"
+					aria-selected={i === selectedSugg}
 					className={`suggestion ${i === selectedSugg ? 'selected' : ''}`}
 					onClick={(e) => {
 						e.preventDefault();
 						e.stopPropagation();
 
-						if (props.onSuggestionSelect) {
-							props.onSuggestionSelect(sugg);
-						} else {
-							props.onValueChange(sugg.displayValue);
-						}
-						setSelectedSugg(0);
-						setSuggShown(false);
+						selectSuggestion(sugg);
 					}}
 				>
 					{sugg.displayValue}
 				</button>
 			))}
 		</div>
-	</form>
+	</>;
+
+	if (asForm) {
+		return <form
+			ref={formRef}
+			className="sugg-text-form"
+			onSubmit={handleSubmit}
+			onKeyDown={handleKeyDown}
+		>
+			{content}
+		</form>;
+	}
+
+	return <div
+		ref={containerRef}
+		className="sugg-text-form"
+		onKeyDown={handleKeyDown}
+	>
+		{content}
+	</div>;
 }
