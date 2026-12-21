@@ -329,7 +329,15 @@ pub async fn upload(
     }
 
     let files = files;
-    let file_details: Vec<FileDetails> = serde_json::from_str(&file_details)?;
+    let file_details: Vec<FileDetails> = match serde_json::from_str(&file_details) {
+        Ok(details) => details,
+        Err(_) => {
+            return Ok(BackendResponse::error(
+                "Error: Invalid `file_details` JSON.".into(),
+                StatusCode::BAD_REQUEST,
+            ));
+        }
+    };
 
     if files.len() > state.env_vars.max_upload_limit {
         return Ok(BackendResponse::error(
@@ -379,6 +387,11 @@ pub async fn upload(
                 filename,
                 "`content-type` header not found. File type could not be determined.".into(),
             ));
+            continue;
+        }
+
+        if let Err(err_msg) = validate_upload_details(&details) {
+            upload_statuses.push(UploadStatus::error(filename, err_msg));
             continue;
         }
 
@@ -638,4 +651,72 @@ pub async fn get_stats(State(state): HandlerState) -> HandlerReturn<Stats> {
     let total_papers = state.db.get_approved_count().await?;
     let total_courses = state.db.get_total_courses_count().await?;
     Ok(BackendResponse::ok(format!("Found {} papers.", total_papers), Stats { total_papers, total_courses }))
+}
+
+fn validate_upload_details(details: &FileDetails) -> Result<(), String> {
+    if details.course_code.trim().is_empty() {
+        return Err("Course code cannot be empty.".into());
+    }
+    if details.course_name.trim().is_empty() {
+        return Err("Course name cannot be empty.".into());
+    }
+    if !(1950..=2100).contains(&details.year) {
+        return Err("Year must be between 1950 and 2100.".into());
+    }
+    crate::qp::Exam::try_from(details.exam.as_str())
+        .map_err(|_| format!("Invalid exam value: `{}`.", details.exam))?;
+    crate::qp::Semester::try_from(details.semester.as_str())
+        .map_err(|_| format!("Invalid semester value: `{}`.", details.semester))?;
+    Ok(())
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    fn valid_details() -> FileDetails {
+        FileDetails {
+            course_code: "CS10003".into(),
+            course_name: "PROGRAMMING AND DATA STRUCTURES".into(),
+            year: 2024,
+            exam: "midsem".into(),
+            semester: "autumn".into(),
+            filename: "paper.pdf".into(),
+            note: "".into(),
+        }
+    }
+
+    #[test]
+    fn validate_upload_details_accepts_valid_exam_and_semester() {
+        for exam in ["midsem", "endsem", "ct", "ct1", "ct2", ""] {
+            for semester in ["autumn", "spring", ""] {
+                let mut details = valid_details();
+                details.exam = exam.into();
+                details.semester = semester.into();
+                assert!(validate_upload_details(&details).is_ok());
+            }
+        }
+    }
+
+    #[test]
+    fn validate_upload_details_rejects_invalid_exam_or_semester() {
+        let mut bad_exam = valid_details();
+        bad_exam.exam = "winter".into();
+        assert!(validate_upload_details(&bad_exam).is_err());
+
+        let mut bad_sem = valid_details();
+        bad_sem.semester = "monsoon".into();
+        assert!(validate_upload_details(&bad_sem).is_err());
+    }
+
+    #[test]
+    fn validate_upload_details_rejects_empty_course_or_bad_year() {
+        let mut empty_code = valid_details();
+        empty_code.course_code = "  ".into();
+        assert!(validate_upload_details(&empty_code).is_err());
+
+        let mut bad_year = valid_details();
+        bad_year.year = 1800;
+        assert!(validate_upload_details(&bad_year).is_err());
+    }
 }

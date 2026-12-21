@@ -333,6 +333,9 @@ impl Database {
             ..
         } = file_details;
 
+        crate::qp::Exam::try_from(exam.as_str())?;
+        crate::qp::Semester::try_from(semester.as_str())?;
+
         let query = sqlx::query_as(queries::INSERT_NEW_QP)
             .bind(course_code)
             .bind(course_name)
