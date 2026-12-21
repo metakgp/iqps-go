@@ -2,12 +2,13 @@ import { FaSearch } from "react-icons/fa";
 import { IoLink } from "react-icons/io5";
 
 import './search_form.scss';
-import { createRef, FormEvent, useEffect, useState } from "react";
+import { FormEvent, useEffect, useMemo, useState } from "react";
 import { Exam, ISearchResult } from "../../types/question_paper";
 import { copyLink } from "../../utils/copyLink";
 import { makeRequest } from "../../utils/backend";
+import { getCourseSuggestions, ICourseSuggestion } from "../../utils/courseSearch";
 import SearchResults from "./SearchResults";
-import { CheckboxGroup } from "../Common/Form";
+import { CheckboxGroup, ISuggestion, SuggestionTextInput } from "../Common/Form";
 
 function CourseSearchForm() {
 	const currentURL = new URL(window.location.toString());
@@ -27,14 +28,21 @@ function CourseSearchForm() {
 	const [awaitingResponse, setAwaitingResponse] = useState<boolean>(false);
 	const [msg, setMsg] = useState<string>('Search for something.');
 
-	const courseInputRef = createRef<HTMLInputElement>();
+	const suggestions: ISuggestion<ICourseSuggestion>[] = useMemo(() => {
+		if (query.trim().length < 2) return [];
+		return getCourseSuggestions(query, 6).map((course) => ({
+			displayValue: `${course.name} (${course.code})`,
+			context: course,
+		}));
+	}, [query]);
 
-	const fetchResults = async () => {
+	const fetchResults = async (overrideQuery?: string) => {
+		const activeQuery = (overrideQuery ?? query).trim();
 		if (!awaitingResponse) {
-			if (query === '') return;
+			if (activeQuery === '') return;
 
 			setAwaitingResponse(true);
-			const response = await makeRequest('search', 'get', { query, exam: examFilter.join(',') });
+			const response = await makeRequest('search', 'get', { query: activeQuery, exam: examFilter.join(',') });
 
 			if (response.status === 'success') {
 				const data: ISearchResult[] = response.data;
@@ -61,16 +69,25 @@ function CourseSearchForm() {
 		}
 	}
 
-	const handleSubmit = async (event: FormEvent<HTMLFormElement>) => {
-		event.preventDefault(); // Prevent the default form submit action
-		await fetchResults(); // Search the query
-
-		// Add the query to the URL
+	const updateUrl = (activeQuery: string) => {
 		const url = new URL(window.location.toString());
-		url.searchParams.set('query', query);
+		url.searchParams.set('query', activeQuery);
 		url.searchParams.set('exam', examFilter.join(','));
 
 		window.history.replaceState(window.history.state, "", url);
+	}
+
+	const handleSubmit = async (event: FormEvent<HTMLFormElement>) => {
+		event.preventDefault(); // Prevent the default form submit action
+		await fetchResults(); // Search the query
+		updateUrl(query.trim());
+	}
+
+	const handleSuggestionSelect = async (sugg: ISuggestion<ICourseSuggestion>) => {
+		const selectedQuery = sugg.context.code;
+		setQuery(selectedQuery);
+		await fetchResults(selectedQuery);
+		updateUrl(selectedQuery);
 	}
 
 	// Load results if the link has a query
@@ -84,7 +101,19 @@ function CourseSearchForm() {
 		<form onSubmit={handleSubmit}>
 			<div>
 				<label htmlFor="course">Course Name or Code:</label>
-				<input ref={courseInputRef} autoFocus={true} id="course" value={query} onInput={() => setQuery(courseInputRef.current?.value ?? '')} />
+				<SuggestionTextInput
+					asForm={false}
+					submitRawOnEnter={true}
+					value={query}
+					suggestions={suggestions}
+					placeholder="e.g. intro to ai, operating systems, CS21203"
+					onValueChange={setQuery}
+					onSuggestionSelect={handleSuggestionSelect}
+					inputProps={{
+						id: "course",
+						autoFocus: true,
+					}}
+				/>
 			</div>
 			<div className="exam-checkbox-group">
 				<label htmlFor="exam">Exam:</label>
