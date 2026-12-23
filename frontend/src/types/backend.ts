@@ -106,6 +106,15 @@ export interface IEndpointTypes {
 		},
 		response: IAdminDashboardQP[];
 	},
+	"similar-public": {
+		request: {
+			course_code: string;
+			year?: number;
+			semester?: Semester | '';
+			exam?: Exam;
+		},
+		response: ISearchResult[];
+	},
 	stats: {
 		request: null;
 		response: {
