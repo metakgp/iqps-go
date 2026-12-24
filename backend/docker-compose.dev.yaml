@@ -1,6 +1,8 @@
 services:
   database-dev:
-    image: postgres
+    build:
+      context: .
+      dockerfile: Dockerfile.dev-db
     environment:
       - POSTGRES_USER=${DB_USER}
       - POSTGRES_PASSWORD=${DB_PASSWORD}
