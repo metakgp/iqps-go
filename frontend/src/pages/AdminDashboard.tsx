@@ -21,6 +21,7 @@ import { useSearchParams } from "react-router-dom";
 type SelectedPaper =
   | {
       type: "unapproved";
+      id: number;
       index: number;
     }
   | {
@@ -48,11 +49,19 @@ function AdminDashboard() {
 
   const [searchParams, setSearchParams] = useSearchParams();
 
+  // Replacing papers shifts the list, so look the selected paper up by id.
+  // If it was deleted itself, stay at its position.
+  let selectedIndex = -1;
+  if (selectedQPaper?.type === "unapproved") {
+    selectedIndex = unapprovedPapers.findIndex((qp) => qp.id === selectedQPaper.id);
+    if (selectedIndex === -1) selectedIndex = selectedQPaper.index;
+  }
+
   const paperRef =
     selectedQPaper === null
       ? null
       : selectedQPaper.type === "unapproved"
-      ? unapprovedPapers[selectedQPaper.index]
+      ? unapprovedPapers[selectedIndex]
       : selectedQPaper.data;
 
 	const handlePaperEdit = async (qp: IAdminDashboardQP, replace: number[]) => {
@@ -70,17 +79,15 @@ function AdminDashboard() {
 			toast.success(response.message);
 
 			setUnapprovedPapers((papers) => {
-				const newPapers = [...papers];
+				const isListed = papers.some(
+					(paper) => paper.id === qp.id || replace.includes(paper.id),
+				);
+				if (!isListed) return papers;
 
-				if (selectedQPaper && selectedQPaper.type === "unapproved") {
-					newPapers[selectedQPaper.index] = {
-						...qp,
-					};
-				} else {
-					return papers;
-				}
-
-				return newPapers;
+				// The backend deletes the replaced papers
+				return papers
+					.filter((paper) => !replace.includes(paper.id))
+					.map((paper) => (paper.id === qp.id ? { ...qp } : paper));
 			});
 		} else {
 			toast.error(
@@ -190,6 +197,7 @@ function AdminDashboard() {
 				if (paper) {
 					setSelectedQPaper({
 						type: "unapproved",
+						id: paper.id,
 						index: unapprovedPapers.indexOf(paper),
 					});
 				} else {
@@ -319,16 +327,16 @@ function AdminDashboard() {
           }}
           selectNext={
             selectedQPaper.type === "unapproved" &&
-            selectedQPaper.index < unapprovedPapers.length - 1
+            selectedIndex < unapprovedPapers.length - 1
               ? () => {
-                  openUnapproved(selectedQPaper.index + 1);
+                  openUnapproved(selectedIndex + 1);
                 }
               : null
           }
           selectPrev={
-            selectedQPaper.type === "unapproved" && selectedQPaper.index > 0
+            selectedQPaper.type === "unapproved" && selectedIndex > 0
               ? () => {
-                  openUnapproved(selectedQPaper.index - 1);
+                  openUnapproved(selectedIndex - 1);
                 }
               : null
           }
