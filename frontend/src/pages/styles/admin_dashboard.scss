@@ -36,6 +36,22 @@
 
 	padding: 0 1rem;
 
+	.admin-nav {
+		display: flex;
+		flex-wrap: wrap;
+		gap: 1rem;
+		margin: 0 auto 1.5rem;
+
+		a {
+			color: $accent-color-lighter;
+
+			&[aria-current="page"] {
+				color: $fg-color;
+				font-weight: bold;
+			}
+		}
+	}
+
 	.side-panel {
 		width: 20%;
 	}
