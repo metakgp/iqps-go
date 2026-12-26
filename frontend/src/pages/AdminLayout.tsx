@@ -2,7 +2,7 @@ import { useEffect } from "react";
 import { OAUTH_LOGIN_URL, useAuthContext } from "../utils/auth";
 import { Header } from "../components/Common/Common";
 import { MdLogout } from "react-icons/md";
-import { Outlet } from "react-router-dom";
+import { NavLink, Outlet } from "react-router-dom";
 
 function AdminLayout() {
   const auth = useAuthContext();
@@ -28,6 +28,11 @@ function AdminLayout() {
           icon: MdLogout,
         }}
       />
+
+      <nav className="admin-nav" aria-label="Admin pages">
+        <NavLink to="/admin" end>Unapproved papers</NavLink>
+        <NavLink to="/admin/trash">Trash</NavLink>
+      </nav>
 
       <Outlet />
     </div>

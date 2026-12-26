@@ -46,6 +46,7 @@ pub fn get_router(env_vars: EnvVars, db: Database) -> axum::Router {
         .route("/profile", axum::routing::get(handlers::profile))
         .route("/edit", axum::routing::post(handlers::edit))
         .route("/delete", axum::routing::post(handlers::delete))
+        .route("/restore", axum::routing::post(handlers::restore))
         .route("/harddelete", axum::routing::post(handlers::hard_delete))
         .route("/similar", axum::routing::get(handlers::similar))
         .route_layer(axum::middleware::from_fn_with_state(
@@ -55,6 +56,10 @@ pub fn get_router(env_vars: EnvVars, db: Database) -> axum::Router {
         .route("/oauth", axum::routing::post(handlers::oauth))
         .route("/healthcheck", axum::routing::get(handlers::healthcheck))
         .route("/search", axum::routing::get(handlers::search))
+        .route(
+            "/similar-public",
+            axum::routing::get(handlers::similar_public),
+        )
         .route("/stats", axum::routing::get(handlers::get_stats))
         .layer(DefaultBodyLimit::max(2 << 20)) // Default limit of 2 MiB
         .route("/upload", axum::routing::post(handlers::upload))
