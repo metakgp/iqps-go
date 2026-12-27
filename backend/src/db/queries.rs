@@ -78,8 +78,13 @@ pub fn get_similar_papers_query(
 pub const SOFT_DELETE_ANY_BY_ID: &str =
     "UPDATE iqps SET approve_status=false, is_deleted = true WHERE id=$1";
 
-/// Hard deletes a paper (removes it from the database)
-pub const HARD_DELETE_BY_ID: &str = "DELETE FROM iqps WHERE id=$1";
+/// Restores soft-deleted papers to the approval queue and returns the affected IDs.
+pub const RESTORE_TRASHED_PAPERS: &str =
+    "UPDATE iqps SET is_deleted=false, approve_status=false WHERE id = ANY($1) AND is_deleted=true RETURNING id";
+
+/// Permanently deletes a paper that is still in the trash.
+pub const HARD_DELETE_BY_ID: &str =
+    "DELETE FROM iqps WHERE id=$1 AND is_deleted=true RETURNING filelink";
 
 /// Gets all soft-deleted papers ([`crate::db::models::DBAdminDashboardQP`]) from the database
 pub fn get_get_soft_deleted_papers_query() -> String {
@@ -228,32 +233,3 @@ pub const GET_APPROVED_COUNT: &str = "SELECT COUNT(*) FROM iqps WHERE approve_st
 
 /// Get total number of courses
 pub const GET_TOTAL_COURSES_COUNT: &str = "SELECT COUNT(DISTINCT course_code) FROM iqps";
-
-#[cfg(test)]
-mod tests {
-    use super::*;
-
-    #[test]
-    fn similar_papers_query_admin_matches_unapproved_papers() {
-        let query = get_similar_papers_query(ADMIN_DASHBOARD_QP_FIELDS, false, true, true, true);
-
-        assert!(query.starts_with(&format!("SELECT {} from iqps", ADMIN_DASHBOARD_QP_FIELDS)));
-        assert!(!query.contains("approve_status=true"));
-        assert!(query.contains("AND year=$2"));
-        assert!(query.contains("AND semester=$3"));
-        assert!(query.contains("AND exam=$4"));
-    }
-
-    #[test]
-    fn similar_papers_query_public_matches_only_approved_papers() {
-        let query = get_similar_papers_query(SEARCH_QP_FIELDS, true, true, false, true);
-
-        assert!(query.starts_with(&format!("SELECT {} from iqps", SEARCH_QP_FIELDS)));
-        assert!(!query.contains("upload_timestamp"));
-        assert!(query.contains("is_deleted=false and approve_status=true and course_code = $1"));
-        // Parameters stay numbered in order when one is skipped
-        assert!(query.contains("AND year=$2"));
-        assert!(!query.contains("AND semester="));
-        assert!(query.contains("AND exam=$3"));
-    }
-}

@@ -76,6 +76,10 @@ export interface IEndpointTypes {
 		},
 		response: null;
 	}
+	restore: {
+		request: { ids: number[] };
+		response: number[];
+	}
 	harddelete: {
 		request: {
 			ids: number[];
