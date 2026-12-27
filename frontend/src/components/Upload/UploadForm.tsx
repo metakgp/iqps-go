@@ -1,3 +1,4 @@
+import toast from "react-hot-toast";
 import { createRef, MouseEventHandler, useEffect, useState } from "react";
 import { IQuestionPaperFile } from "../../types/question_paper";
 import { FileCard } from "./FileCard";
@@ -29,6 +30,15 @@ export function UploadForm(props: IUploadFormProps) {
 	const [currentOcrPaper, setCurrentOcrPaper] = useState<UploadFileData | null>(null);
 
 	const addQPapers = (newFiles: File[]) => {
+		if (qPapers.length + newFiles.length > props.max_upload_limit) {
+			const remaining = Math.max(0, props.max_upload_limit - qPapers.length);
+
+			toast.error(
+				`You can only add ${remaining} more file(s). Maximum limit is ${props.max_upload_limit}.`
+			);
+			return;
+		}
+
 		setQPapers((prevQPs) => {
 			const newQPs: UploadFileData[] = newFiles.map((file) => {
 				return {
@@ -44,10 +54,10 @@ export function UploadForm(props: IUploadFormProps) {
 						note: ''
 					}
 				}
-			})
+			});
 
 			return [...prevQPs, ...newQPs];
-		})
+		});
 
 		setProcessingComplete(false);
 	}
@@ -166,7 +176,7 @@ export function UploadForm(props: IUploadFormProps) {
 								<><AiOutlineCloudUpload size="1.5rem" />Upload</>
 							)}
 						</button>
-						{qPapers.length <= props.max_upload_limit && <button onClick={openFileDialog}>
+						{qPapers.length < props.max_upload_limit && <button onClick={openFileDialog}>
 							<AiOutlineFileAdd size="1.5rem" />Add More Files
 						</button>}
 					</div>
