@@ -89,6 +89,23 @@ To run the pre-initialised database:
 
 1. Start the database by running `docker compose -f docker-compose.dev.yaml up -d`.
 
+#### Restoring a database backup
+
+With the development database container running (from `backend/`):
+
+1. Start the database if it is not already running: `docker compose -f docker-compose.dev.yaml up -d`.
+2. Restore the backup depending on its format:
+   - **Plain SQL dump (`.sql`):**
+     ```bash
+     docker compose -f docker-compose.dev.yaml exec -T database-dev sh -c 'psql -U "$POSTGRES_USER" -d "$POSTGRES_DB"' < backup.sql
+     ```
+   - **Custom or tar archive (`.dump` / `.tar`, created with `pg_dump -Fc` or `-Ft`):**
+     ```bash
+     docker compose -f docker-compose.dev.yaml exec -T database-dev sh -c 'pg_restore -U "$POSTGRES_USER" -d "$POSTGRES_DB" --clean --if-exists' < backup.dump
+     ```
+     > **Note:** `--clean --if-exists` drops and recreates existing matching objects in the target database. Omit those flags if you are restoring into an empty database.
+3. Verify the restored tables by connecting with `docker compose -f docker-compose.dev.yaml exec database-dev sh -c 'psql -U "$POSTGRES_USER" -d "$POSTGRES_DB" -c "\dt"'`.
+
 For Production:
 
 1. Set environment variables for Postgres in the `.env` file.
