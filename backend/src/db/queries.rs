@@ -29,17 +29,30 @@ CREATE INDEX IF NOT EXISTS idx_course_name_trgm ON iqps USING gin (course_name g
 
 /// Query to get similar papers. Matches `course_code` ($1) always. Other parameters are optional and can be enabled or disabled using the arguments to this function.
 ///
+/// `fields` is the list of columns to select (eg: [`ADMIN_DASHBOARD_QP_FIELDS`] or [`SEARCH_QP_FIELDS`]). If `approved_only` is true, only approved papers are matched.
+///
 /// Query parameters:
 /// `$1` - `course_code``
 /// `$2` - `year`
 /// `$3` - `semester`
 /// `$3` - `exam`
-pub fn get_similar_papers_query(year: bool, semester: bool, exam: bool) -> String {
+pub fn get_similar_papers_query(
+    fields: &str,
+    approved_only: bool,
+    year: bool,
+    semester: bool,
+    exam: bool,
+) -> String {
     let mut param_num = 1;
 
     format!(
-        "SELECT {} from iqps where is_deleted=false and course_code = $1 {} {} {}",
-        ADMIN_DASHBOARD_QP_FIELDS,
+        "SELECT {} from iqps where is_deleted=false {}and course_code = $1 {} {} {}",
+        fields,
+        if approved_only {
+            "and approve_status=true "
+        } else {
+            ""
+        },
         if year {
             param_num += 1;
             format!("AND year=${}", param_num)
@@ -65,8 +78,13 @@ pub fn get_similar_papers_query(year: bool, semester: bool, exam: bool) -> Strin
 pub const SOFT_DELETE_ANY_BY_ID: &str =
     "UPDATE iqps SET approve_status=false, is_deleted = true WHERE id=$1";
 
-/// Hard deletes a paper (removes it from the database)
-pub const HARD_DELETE_BY_ID: &str = "DELETE FROM iqps WHERE id=$1";
+/// Restores soft-deleted papers to the approval queue and returns the affected IDs.
+pub const RESTORE_TRASHED_PAPERS: &str =
+    "UPDATE iqps SET is_deleted=false, approve_status=false WHERE id = ANY($1) AND is_deleted=true RETURNING id";
+
+/// Permanently deletes a paper that is still in the trash.
+pub const HARD_DELETE_BY_ID: &str =
+    "DELETE FROM iqps WHERE id=$1 AND is_deleted=true RETURNING filelink";
 
 /// Gets all soft-deleted papers ([`crate::db::models::DBAdminDashboardQP`]) from the database
 pub fn get_get_soft_deleted_papers_query() -> String {

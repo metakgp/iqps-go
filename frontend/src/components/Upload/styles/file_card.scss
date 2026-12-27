@@ -41,6 +41,18 @@
 			padding-left: 0;
 		}
 
+		.similar-warning {
+			margin: 0.5rem 0 0;
+			font-size: 0.9rem;
+			text-align: left;
+			color: $accent-complementary-lighter;
+
+			a {
+				color: inherit;
+				font-weight: bold;
+			}
+		}
+
 		.processing-msg {
 			display: flex;
 			align-items: center;

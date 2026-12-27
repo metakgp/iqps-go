@@ -76,6 +76,10 @@ export interface IEndpointTypes {
 		},
 		response: null;
 	}
+	restore: {
+		request: { ids: number[] };
+		response: number[];
+	}
 	harddelete: {
 		request: {
 			ids: number[];
@@ -101,6 +105,15 @@ export interface IEndpointTypes {
 			exam?: Exam;
 		},
 		response: IAdminDashboardQP[];
+	},
+	"similar-public": {
+		request: {
+			course_code: string;
+			year?: number;
+			semester?: Semester | '';
+			exam?: Exam;
+		},
+		response: ISearchResult[];
 	},
 	stats: {
 		request: null;
