@@ -94,35 +94,61 @@ function PaperEditModal<T extends IQuestionPaperFile | IAdminDashboardQP>(props:
 		}
 	}, [data.course_code])
 
-	const getSimilarPapers = async (details: IEndpointTypes['similar']['request'], currentPaperId: number) => {
-		setAwaitingSimilarPapers(true);
-		const response = await makeRequest('similar', 'get', details, auth.jwt);
+	const isAdminPaper = 'filelink' in props.qPaper;
+	const currentPaperId = 'id' in data ? data.id : -1;
+	const { course_code, year, exam, semester } = data;
 
-		if (response.status === "success") {
-			setSimilarPapers(response.data.filter((paper) => paper.id !== currentPaperId));
-		} else {
-			toast.error(`Error getting similar papers: ${response.message} (${response.status_code})`);
+	useEffect(() => {
+		let cancelled = false;
+
+		setSimilarPapers([]);
+		setReplacingPapers([]);
+		setAwaitingSimilarPapers(false);
+
+		if (!isAdminPaper || !validateCourseCode(course_code)) {
+			return;
 		}
 
-		setAwaitingSimilarPapers(false);
-	};
+		const similarityDetails: IEndpointTypes['similar']['request'] = {
+			course_code
+		};
 
-	if ('filelink' in props.qPaper) {
-		useEffect(() => {
-			if (validateCourseCode(data.course_code)) {
-				const similarityDetails: IEndpointTypes['similar']['request'] = {
-					course_code: data.course_code
+		if (validateYear(year)) similarityDetails.year = year;
+		if (validateExam(exam) && exam !== '' && exam !== 'ct') similarityDetails.exam = exam;
+		if (validateSemester(semester)) similarityDetails.semester = semester;
+
+		const fetchSimilarPapers = async () => {
+			setAwaitingSimilarPapers(true);
+
+			try {
+				const response = await makeRequest('similar', 'get', similarityDetails, auth.jwt);
+
+				if (cancelled) return;
+
+				if (response.status === "success") {
+					setSimilarPapers(response.data.filter(
+						(paper) => paper.id !== currentPaperId
+					));
+				} else {
+					toast.error(`Error getting similar papers: ${response.message} (${response.status_code})`);
 				}
-
-				if (validateYear(data.year)) similarityDetails['year'] = data.year;
-				if (validateExam(data.exam) && data.exam !== '' && data.exam !== 'ct') similarityDetails['exam'] = data.exam;
-				if (validateSemester(data.semester)) similarityDetails['semester'] = data.semester;
-
-				getSimilarPapers(similarityDetails, 'id' in data ? data.id : -1);
+			} catch {
+				if (!cancelled) {
+					toast.error("Error getting similar papers");
+				}
+			} finally {
+				if (!cancelled) {
+					setAwaitingSimilarPapers(false);
+				}
 			}
+		};
 
-		}, [data.course_code, data.year, data.exam, data.semester, 'id' in data ? data.id : -1])
-	}
+		void fetchSimilarPapers();
+
+		return () => {
+			cancelled = true;
+		};
+	}, [isAdminPaper, currentPaperId, course_code, year, exam, semester, auth.jwt]);
 
 	const courseCodeNameMap = Object.entries(COURSE_CODE_MAP);
 
@@ -175,6 +201,31 @@ function PaperEditModal<T extends IQuestionPaperFile | IAdminDashboardQP>(props:
 		if (results.length < 2) return [];
 		else return results.slice(0, 5);
 	}
+	const approvedSimilarPapers = similarPapers.filter(
+		(paper) =>
+			paper.approve_status &&
+			paper.course_code === data.course_code &&
+			Number(paper.year) === Number(data.year) &&
+			paper.exam === data.exam &&
+			paper.semester === data.semester &&
+			!replacingPapers.some(
+				(replacement) => replacement.id === paper.id
+			)
+	);
+
+	const normalizedNote = data.note.trim().toLowerCase();
+
+	const hasDuplicateNote = approvedSimilarPapers.some(
+		(paper) => paper.note.trim().toLowerCase() === normalizedNote
+	);
+
+	const showDuplicateWarning =
+		'approve_status' in data &&
+		data.approve_status &&
+		!awaitingSimilarPapers &&
+		approvedSimilarPapers.length > 0 &&
+		(normalizedNote === '' || hasDuplicateNote);
+
 
 	return <div className="modal-overlay">
 		{'filelink' in data &&
@@ -421,6 +472,16 @@ function PaperEditModal<T extends IQuestionPaperFile | IAdminDashboardQP>(props:
 						</div>
 					</FormGroup>
 				}
+				{showDuplicateWarning && (
+					<div className="duplicate-warning" role="alert">
+						<strong>Warning: Possible duplicate paper</strong>
+						<p>
+							An approved paper with the same details already exists.
+							Please provide a unique additional note or select an
+							existing paper to replace before approving.
+						</p>
+					</div>
+				)}
 
 				<div className="control-group">
 					{
@@ -499,9 +560,9 @@ function PaperEditModal<T extends IQuestionPaperFile | IAdminDashboardQP>(props:
 							  {similarPapers.length > 0 && <p style={{margin: "0 0 4px 0"}}>Select papers to replace.</p>}
 								{
 									similarPapers.length === 0 ? <p>No similar papers found.</p> :
-										similarPapers.map((paper, i) => <QPCard
+										similarPapers.map((paper) => <QPCard
 											qPaper={paper}
-											key={i}
+											key={paper.id}
 											onToggle={(selected) => {
 											  if (!selected) { // select
   												if (!replacingPapers.some((p) => p.id === paper.id)) {
