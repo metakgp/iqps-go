@@ -44,7 +44,7 @@ function SearchResults(props: ISearchResultsProps) {
 
 	const updateDisplayedResults = () => {
 		let filtered_results = props.results.slice();
-		if (filterByYear !== null) filtered_results = filtered_results.filter((result) => result.year === filterByYear);
+		if (filterByYear !== null) filtered_results = filtered_results.filter((result) => result.year >= filterByYear);
 
 		if (sortBy === 'relevance') {
 			setDisplayedResults(filtered_results);
@@ -129,7 +129,7 @@ function ResultsFilter(props: IResultsFilterProps) {
 			options={[
 				{ value: 'null', title: 'All Years' },
 				...props.availableYears.map((year) => {
-					return { title: year.toString(), value: year.toString() }
+					return { title: `Since ${year}`, value: year.toString() }
 				})
 			]}
 			onInput={(e) => props.updateFilters('filterByYear', e.currentTarget.value)}
