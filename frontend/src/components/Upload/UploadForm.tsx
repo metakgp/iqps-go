@@ -8,6 +8,7 @@ import { UploadDragAndDrop } from "./UploadDragAndDrop";
 import PaperEditModal from "../Common/PaperEditModal";
 import { autofillData } from "../../utils/autofillData";
 import './styles/upload_form.scss';
+import toast from "react-hot-toast";
 
 interface IUploadFormProps {
 	max_upload_limit: number;
@@ -29,6 +30,11 @@ export function UploadForm(props: IUploadFormProps) {
 	const [currentOcrPaper, setCurrentOcrPaper] = useState<UploadFileData | null>(null);
 
 	const addQPapers = (newFiles: File[]) => {
+		if (qPapers.length + newFiles.length > props.max_upload_limit) {
+			toast.error(`Max ${props.max_upload_limit} files allowed`);
+			return;
+		}
+		
 		setQPapers((prevQPs) => {
 			const newQPs: UploadFileData[] = newFiles.map((file) => {
 				return {
@@ -132,6 +138,7 @@ export function UploadForm(props: IUploadFormProps) {
 			);
 			if (newFiles) {
 				addQPapers(newFiles);
+				e.target.value = '';
 			}
 		}
 	};
@@ -166,7 +173,7 @@ export function UploadForm(props: IUploadFormProps) {
 								<><AiOutlineCloudUpload size="1.5rem" />Upload</>
 							)}
 						</button>
-						{qPapers.length <= props.max_upload_limit && <button onClick={openFileDialog}>
+						{qPapers.length < props.max_upload_limit && <button onClick={openFileDialog}>
 							<AiOutlineFileAdd size="1.5rem" />Add More Files
 						</button>}
 					</div>
