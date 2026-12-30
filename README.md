@@ -76,18 +76,16 @@ IQPS was originally created by [Shubham Mishra](https://github.com/grapheo12) in
 
 ### Database
 
-To initialise the database for the first time:
+For Development:
 
 1. Set environment variables for Postgres in the `.env` file.
-2. Start the database by running `docker compose -f docker-compose.dev.yaml up -d`.
-3. Initialise the database:
-   - Open a shell in the docker container by running `docker compose -f docker-compose.dev.yaml exec database-dev bash`.
-   - Connect to the database by running `psql -U $POSTGRES_USER -d $POSTGRES_DB`.
-   - Run the queries in `INIT_DB` in [`backend/src/db/queries.rs`](./backend/src/db/queries.rs) to initialise the database.
+2. Build and start the database by running `docker compose -f docker-compose.dev.yaml up -d --build`.
 
-To run the pre-initialised database:
+The database schema is automatically initialised using [`backend/init.sql`](./backend/init.sql) when a fresh database is created.
 
-1. Start the database by running `docker compose -f docker-compose.dev.yaml up -d`.
+For subsequent starts, run `docker compose -f docker-compose.dev.yaml up -d`.
+
+The initialisation script runs only when the PostgreSQL data directory is empty. Existing databases are not automatically re-initialised.
 
 For Production:
 
@@ -96,7 +94,7 @@ For Production:
 3. Initialise the database:
    - Open a shell in the docker container by running `docker compose -f docker-compose.yaml exec iqps-backend bash`.
    - Connect to the database by running `psql -U $POSTGRES_USER -d $POSTGRES_DB`.
-   - Run the queries in `INIT_DB` in [`backend/src/db/queries.rs`](./backend/src/db/queries.rs) to initialise the database.
+   - Run the queries in [`backend/init.sql`](./backend/init.sql) to initialise the database.
 
 ### Authentication
 
